@@ -1,0 +1,22 @@
+# Environnements Python
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Variables d'environnement
+.env
+
+# Configuration locale VS Code
+.vscode/
+
+# Fichiers système
+.DS_Store
+Thumbs.db
