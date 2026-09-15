@@ -20,5 +20,5 @@ __pycache__/
 # Fichiers système
 .DS_Store
 Thumbs.db
-
 .env
+data/raw/
