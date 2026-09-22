@@ -1,0 +1,9 @@
+Rapport qualité — 2026-09-14_23h39
+Lignes : 217,487
+Colonnes : 16
+
+Problèmes détectés :
+  - 3 colonnes avec des valeurs manquantes
+  - 216446 lignes dupliquées sur 'fnid'
+  - 67728 valeurs 'none' dans 'admin_2'
+  - 56393 valeurs 'none' dans 'crop_production_system'
