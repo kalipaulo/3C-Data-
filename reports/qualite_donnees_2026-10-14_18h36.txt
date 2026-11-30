@@ -1,0 +1,6 @@
+Rapport qualité — 2026-10-14_18h36
+Lignes : 217,487
+Colonnes : 16
+
+Problèmes détectés :
+  - 3 colonnes avec des valeurs manquantes
