@@ -16,26 +16,29 @@ Plateforme d'analyse par data science pour produire des insights actionnables.
 
 ---
 
+
 ## 📊 Données
 
-- **Source** : HarvestStat Africa, statistiques harmonisées des cultures infranationales pour l'Afrique subsaharienne (v1.2).
+- **Source** : HarvestStat Africa v1.2, statistiques de cultures infranationales harmonisées pour l'Afrique subsaharienne, construites à partir du FEWS NET Data Warehouse (USAID) et d'autres sources officielles.
 - **Dépôt officiel** : https://github.com/HarvestStat/HarvestStat-Africa
-- **Dataset Dryad** : https://datadryad.org/dataset/doi:10.5061/dryad.vq83bk42w
-- **DOI** : 10.5061/dryad.vq83bk42w
-- **Volume** : 217 487 lignes, 16 colonnes (≈ 25 Mo).
+- **Dataset** : https://doi.org/10.5061/dryad.vq83bk42w
+- **Fichier utilisé** : `hvstat_africa_data_v1.2.csv` (217 487 lignes, 16 colonnes, ≈ 25 Mo).
+- **Couverture dans ce projet** : [X] pays, [Y] cultures, années [min]–[max] *(à compléter après l'EDA)*.
 
 | Colonne | Description |
 |---|---|
-| `fnid` | Identifiant de zone géographique (non unique seul) |
-| `country`, `country_code` | Pays |
+| `fnid` | Identifiant FEWS NET de l'unité géographique (non unique seul) |
+| `country`, `country_code` | Pays (code ISO 3166-1 alpha-2) |
 | `admin_1`, `admin_2` | Subdivisions administratives |
 | `product` | Culture |
 | `season_name` | Saison agricole |
-| `planting_year`, `planting_month` | Date de semis |
-| `harvest_year`, `harvest_month` | Date de récolte |
-| `crop_production_system` | Système de production |
-| `qc_flag` | Contrôle qualité : 0 = ok, 1 = outlier, 2 = faible variance |
-| `area`, `production`, `yield` | Surface, production, rendement |
+| `planting_year`, `planting_month` | Début des semis |
+| `harvest_year`, `harvest_month` | Fin de la récolte |
+| `crop_production_system` | Système de production (irrigué, pluvial...) |
+| `qc_flag` | Contrôle qualité : 0 = aucun, 1 = outlier, 2 = faible variance |
+| `area` | Surface cultivée (hectares) |
+| `production` | Production (tonnes) |
+| `yield` | Rendement (tonnes/hectare) |
 
 **Colonnes dérivées** (ajoutées au nettoyage) : `rendement_calc` (production / surface) et `cycle_jours` (durée du cycle).
 
@@ -164,12 +167,17 @@ Tests : `pytest tests/`
 
 ## 📄 Licences et citation
 
-- **Code** : [MIT] (voir `LICENSE`).
-- **Données** : HarvestStat Africa, licence à vérifier sur la page Dryad. Les données ne sont pas redistribuées dans ce dépôt.
+- **Code** : Licence **MIT** (voir le fichier `LICENSE` à la racine du dépôt).
+- **Données** : **HarvestStat Africa** est publié sous licence **Domaine public (CC0)** sur Dryad (`https://doi.org/10.5061/dryad.vq83bk42w`). Les données brutes et traitées ne sont pas redistribuées dans ce dépôt : elles sont téléchargées dynamiquement via le pipeline.
 
-Merci de citer la source :
-> HarvestStat Africa, *Harmonized subnational crop statistics for Sub-Saharan Africa*. Dryad. https://doi.org/10.5061/dryad.vq83bk42w
+### Citation des données et de l'article
+
+Merci de citer la source des données :
+> Lee, D., Anderson, W., Chen, X., Davenport, F., Shukla, S., Sahajpal, R., Budde, M., Rowland, J., Verdin, J., You, L., Ahouangbenon, M., Davis, K. F., Kebede, E., Ehrmann, S., Justice, C., & Meyer, C. (2025). *HarvestStat Africa – Harmonized Subnational Crop Statistics for Sub-Saharan Africa* [Dataset]. Dryad. https://doi.org/10.5061/dryad.vq83bk42w
+
+Publication scientifique associée :
+> Lee, D., Anderson, W., Chen, X. *et al.* HarvestStat Africa – Harmonized Subnational Crop Statistics for Sub-Saharan Africa. *Sci Data* **12**, 5001 (2025) / https://doi.org/10.1038/s41597-025-05001-z
 
 ## 👤 Auteur
 
-[Ton nom] : [GitHub / contact]
+KRE PAUL ROCHE ENOCK: [github](https://github.com/kalipaulo) / paulrochekre200113@gmail.com
