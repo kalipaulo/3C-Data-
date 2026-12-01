@@ -3,19 +3,20 @@
 **3C Data** : *Collaboration, Comparaison, Croissance (Côte d'Ivoire, Continent, Commerce)*.
 Plateforme d'analyse par data science pour produire des insights actionnables.
 
-**AGRiPULSE** est le premier module : l'exploration et la visualisation des **rendements agricoles en Afrique subsaharienne**, avec un focus sur la Côte d'Ivoire, à partir des statistiques harmonisées HarvestStat Africa.
+**AGRiPULSE** est le premier module : l'exploration et la visualisation des **rendements agricoles en Afrique subsaharienne**, à partir des statistiques harmonisées HarvestStat Africa. L'analyse est organisée par **grandes régions** (Afrique de l'Ouest, de l'Est, centrale, australe), selon la couverture réelle des données.
+
+> La Côte d'Ivoire est absente du jeu de données HarvestStat : le projet porte donc sur le continent, par régions et par pays disponibles.
 
 ---
 
 ## 🎯 Objectifs
 
 1. Construire un **pipeline de données reproductible** (téléchargement, diagnostic qualité, nettoyage).
-2. Réaliser une **analyse exploratoire (EDA)** : moyennes, médianes, variances, tendances, comparaisons entre pays et cultures.
+2. Réaliser une **analyse exploratoire (EDA)** : moyennes, médianes, variances, tendances, comparaisons entre régions, pays et cultures.
 3. Déterminer, à partir de l'EDA, si un **modèle de machine learning** est pertinent (cible probable : le rendement `yield`).
 4. Présenter les résultats dans un **dashboard Streamlit** interactif.
 
 ---
-
 
 ## 📊 Données
 
@@ -23,7 +24,7 @@ Plateforme d'analyse par data science pour produire des insights actionnables.
 - **Dépôt officiel** : https://github.com/HarvestStat/HarvestStat-Africa
 - **Dataset** : https://doi.org/10.5061/dryad.vq83bk42w
 - **Fichier utilisé** : `hvstat_africa_data_v1.2.csv` (217 487 lignes, 16 colonnes, ≈ 25 Mo).
-- **Couverture dans ce projet** : [X] pays, [Y] cultures, années [min]–[max] *(à compléter après l'EDA)*.
+- **Couverture** : 33 pays, 92 cultures, 419 unités `admin_1`, 1 041 zones `fnid`, de 1960 à 2025. Elle est très inégale : les années 1960-1979 sont peu fournies, et le Bénin (14,58 %), le Niger (8,05 %) et le Burkina Faso (7,97 %) concentrent à eux seuls plus de 30 % des lignes.
 
 | Colonne | Description |
 |---|---|
@@ -35,18 +36,18 @@ Plateforme d'analyse par data science pour produire des insights actionnables.
 | `planting_year`, `planting_month` | Début des semis |
 | `harvest_year`, `harvest_month` | Fin de la récolte |
 | `crop_production_system` | Système de production (irrigué, pluvial...) |
-| `qc_flag` | Contrôle qualité : 0 = aucun, 1 = outlier, 2 = faible variance |
+| `qc_flag` | Contrôle qualité : 0 = aucun problème, 1 = outlier, 2 = faible variance |
 | `area` | Surface cultivée (hectares) |
 | `production` | Production (tonnes) |
 | `yield` | Rendement (tonnes/hectare) |
 
-**Colonnes dérivées** (ajoutées au nettoyage) : `rendement_calc` (production / surface) et `cycle_jours` (durée du cycle).
+**Colonnes dérivées** : `rendement_calc` (production / surface) et `cycle_jours` (durée du cycle) au nettoyage ; `region` (région africaine) pendant l'EDA.
 
 **Clé unique** : `fnid` + `product` + `season_name` + `planting_year` + `crop_production_system`.
 
 **Valeurs manquantes** : `yield` 7,46 %, `area` 5,75 %, `production` 1,66 %.
 
-> Les données brutes ne sont **pas versionnées** dans ce dépôt : elles sont téléchargées par le script `download_data.py`.
+> Les données ne sont **pas versionnées** dans ce dépôt : elles sont téléchargées par le script `download_data.py`.
 
 ---
 
@@ -55,19 +56,20 @@ Plateforme d'analyse par data science pour produire des insights actionnables.
 ```
 3C-Data-/
 ├── data/
-│   ├── raw/            # CSV brut (non versionné)
-│   └── processed/      # crops_clean.csv (non versionné)
+│   ├── raw/               # CSV brut (non versionné)
+│   └── processed/         # crops_clean.csv (non versionné)
 ├── src/data/
 │   ├── download_data.py   # téléchargement (GitHub, secours Dryad)
 │   ├── load_data.py       # chargement + diagnostic qualité
 │   ├── clean_data.py      # nettoyage + colonnes dérivées
 │   ├── notify_discord.py  # notifications Discord
 │   └── main.py            # pipeline complet
-├── notebooks/          # EDA (01_cleaning.ipynb, ...)
-├── tests/              # tests unitaires (pytest)
-├── reports/            # rapports qualité horodatés
-├── dashboards/         # application Streamlit
-├── docs/               # dictionnaire de données
+├── notebooks/             # 01_cleaning.ipynb, 02_eda.ipynb
+├── tests/                 # tests unitaires (pytest)
+├── reports/               # rapports qualité horodatés
+├── dashboards/            # application Streamlit
+├── docs/                  # dictionnaire de données
+├── recap_pipeline.md      # récapitulatif du pipeline
 ├── requirements.txt
 └── README.md
 ```
@@ -125,41 +127,68 @@ Le pipeline envoie sur un canal Discord, via un **webhook**, des alertes de dém
 ## 🚀 Installation et lancement
 
 ```bash
-git clone https://github.com/[ton-compte]/3C-Data-.git
+git clone https://github.com/kalipaulo/3C-Data-.git
 cd 3C-Data-
 python -m venv .venv
 .venv\Scripts\activate        # Windows (Linux/Mac : source .venv/bin/activate)
 pip install -r requirements.txt
 
-python src/data/main.py        # télécharge, diagnostique, nettoie
-streamlit run dashboards/app.py   # lance le dashboard
+python src/data/main.py              # télécharge, diagnostique, nettoie
+streamlit run dashboards/app.py      # dashboard (en cours de développement)
 ```
 
 Tests : `pytest tests/`
 
 ---
 
+## 🔍 Premiers constats de l'EDA
+
+- **Couverture inégale** : l'Afrique de l'Ouest est très bien représentée (Bénin, Niger, Burkina Faso, Sénégal, Nigeria). Les cultures dominantes sont le maïs (11,85 %), le sorgho (8,68 %), le mil (6,61 %), l'arachide en coque (6,49 %) et le riz (5,95 %).
+- **Complétude très variable** : `yield` est presque complet au Bénin (0,15 % de manquants), en Éthiopie, en Afrique du Sud et au Niger, mais manquant à 100 % en Guinée, 91 % en Sierra Leone, 78 % au Burundi et 67 % en RDC.
+- **Cohérence** : `yield` est identique à `production / area` (écart médian 0 %).
+- **Contrôle qualité** : 98,51 % des lignes ont `qc_flag = 0`, 1,18 % une faible variance (surtout Ghana, Madagascar, Nigeria) et 0,32 % sont des outliers.
+
+---
+
 ## 🗺️ Roadmap
 
 - [x] **Phase 1 : Pipeline de données** : téléchargement, diagnostic qualité, nettoyage, tests unitaires, notifications Discord
-- [ ] **Phase 2 : EDA** : qualité, distributions, tendances temporelles, comparaisons géographiques, corrélations, faisabilité d'un modèle
-- [ ] **Phase 3 : Modélisation** (si l'EDA la justifie) : baseline (moyenne par culture et pays), puis RandomForest / LightGBM, validation **temporelle** (entraînement sur le passé, test sur les années récentes)
-- [ ] **Phase 4 : Dashboard Streamlit** : filtres pays / culture / période, indicateurs clés, tendances, comparaisons, qualité des données, prédiction (optionnelle)
-- [ ] **Phase 5 : Publication** : licence, documentation, dépôt public
+- [ ] **Phase 2 : EDA** *(en cours)* : qualité ✅, distributions, tendances temporelles, comparaisons par région et par pays, corrélations, faisabilité d'un modèle
+- [ ] **Phase 3 : Modélisation** (si l'EDA la justifie) : baseline (médiane par culture et pays), puis RandomForest / LightGBM, validation **temporelle** (entraînement sur le passé, test sur les années récentes)
+- [ ] **Phase 4 : Dashboard Streamlit** : filtres région / pays / culture / période, indicateurs clés, tendances, comparaisons, qualité des données, prédiction (optionnelle)
+- [ ] **Phase 5 : Publication** : licence ✅, documentation, dépôt public
 
 ### Pistes envisagées
 
+- Comparaison des rendements entre régions et entre pays pour les cultures majeures (maïs, sorgho, mil, arachide, riz).
 - Prédiction du rendement par zone et par culture.
 - Détection des anomalies et des outliers (`qc_flag`).
-- Focus Côte d'Ivoire et comparaison avec les pays voisins.
+- Cartes des rendements à partir des frontières HarvestStat (fichier `.gpkg`, lié par `fnid`).
 - Intégration de données climatiques ou économiques (extension future).
 
 ---
 
+## 🧪 Choix méthodologiques
+
+**Valeurs manquantes**
+- `yield` est manquant sur 7,46 % des lignes, `area` sur 5,75 %, `production` sur 1,66 %. Le manque est concentré sur quelques pays (Guinée 100 %, Sierra Leone 91 %, Burundi 78 %, RDC 67 %).
+- Aucune imputation : `yield` est cohérent avec `production / area` (écart médian 0 %), mais les 110 lignes où `yield` manque alors que `area` et `production` sont renseignés ont `area = 0`, donc rien n'est récupérable.
+
+**Lignes exclues des analyses de rendement**
+- Seules les lignes avec `qc_flag = 0` et `yield` renseigné sont utilisées, après trois filtres : surface ≤ 10 millions d'ha ; rendement compris entre 0,05 et 15 t/ha pour les céréales et légumineuses (0,01 à 150 t/ha pour les autres cultures) ; années de semis 1980–2022. Le contrôle qualité de la source ne détecte pas ces erreurs (surfaces gonflées en RDC, rendements inférieurs à 0,001 t/ha, rendements de plusieurs centaines de t/ha). Le détail des lignes retirées par règle est dans `reports/eda_attrition.csv`.
+- Les lignes `qc_flag = 1` (outliers, 0,32 %) faussent moyennes et variances. Les lignes `qc_flag = 2` (faible variance, 1,18 %) peuvent contenir des valeurs répétées ou estimées.
+- Ce filtre pénalise surtout le Ghana (≈ 21 % de ses lignes en faible variance), Madagascar et le Nigeria.
+- Les données ne sont jamais supprimées dans le pipeline : le filtre s'applique dans le notebook et le dashboard, et l'onglet Qualité montre les lignes exclues.
+
+**Régions**
+- La colonne `region` (Afrique de l'Ouest, de l'Est, centrale, australe) est dérivée du pays. La région Est regroupe des contextes très différents (Éthiopie, Somalie, Zambie, Malawi) ; le Soudan y est rangé par choix.
+---
+
 ## ⚠️ Limites connues
 
-- Valeurs manquantes sur `yield`, `area` et `production`.
-- Qualité et couverture temporelle variables selon les pays.
+- La Côte d'Ivoire n'est pas présente dans le jeu de données.
+- Valeurs manquantes sur `yield`, `area` et `production`, très concentrées sur certains pays.
+- Couverture temporelle et géographique inégale : certaines régions et périodes sont peu représentées.
 - Les rendements de cultures différentes ne sont pas comparables entre eux.
 - Séries parfois courtes par zone, ce qui limite la prévision temporelle.
 
@@ -167,17 +196,19 @@ Tests : `pytest tests/`
 
 ## 📄 Licences et citation
 
-- **Code** : Licence **MIT** (voir le fichier `LICENSE` à la racine du dépôt).
-- **Données** : **HarvestStat Africa** est publié sous licence **Domaine public (CC0)** sur Dryad (`https://doi.org/10.5061/dryad.vq83bk42w`). Les données brutes et traitées ne sont pas redistribuées dans ce dépôt : elles sont téléchargées dynamiquement via le pipeline.
+- **Code** : licence **MIT** (voir le fichier `LICENSE`).
+- **Données** : HarvestStat Africa, publié sur Dryad (https://doi.org/10.5061/dryad.vq83bk42w) ; se référer à la page du dataset pour les conditions d'utilisation. Les données ne sont pas redistribuées dans ce dépôt : elles sont téléchargées par le pipeline.
 
-### Citation des données et de l'article
+### Citation
 
-Merci de citer la source des données :
-> Lee, D., Anderson, W., Chen, X., Davenport, F., Shukla, S., Sahajpal, R., Budde, M., Rowland, J., Verdin, J., You, L., Ahouangbenon, M., Davis, K. F., Kebede, E., Ehrmann, S., Justice, C., & Meyer, C. (2025). *HarvestStat Africa – Harmonized Subnational Crop Statistics for Sub-Saharan Africa* [Dataset]. Dryad. https://doi.org/10.5061/dryad.vq83bk42w
+Merci de citer la source des données et l'article associé :
 
-Publication scientifique associée :
-> Lee, D., Anderson, W., Chen, X. *et al.* HarvestStat Africa – Harmonized Subnational Crop Statistics for Sub-Saharan Africa. *Sci Data* **12**, 5001 (2025) / https://doi.org/10.1038/s41597-025-05001-z
+> Lee, D., Anderson, W., Chen, X., Davenport, F., Shukla, S., Sahajpal, R., Budde, M., Rowland, J., Verdin, J., You, L., Ahouangbenon, M., Davis, K. F., Kebede, E., Ehrmann, S., Justice, C., & Meyer, C. (2025). *HarvestStat Africa – Harmonized Subnational Crop Statistics for Sub-Saharan Africa*. Scientific Data, 12, 690. https://doi.org/10.1038/s41597-025-05001-z
+
+Données : https://doi.org/10.5061/dryad.vq83bk42w
+
+---
 
 ## 👤 Auteur
 
-KRE PAUL ROCHE ENOCK: [github](https://github.com/kalipaulo) / paulrochekre200113@gmail.com
+KRE PAUL ROCHE ENOCK : [GitHub](https://github.com/kalipaulo)

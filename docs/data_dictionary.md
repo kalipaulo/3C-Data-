@@ -24,7 +24,8 @@ Source : [HarvestStat-Africa](https://github.com/HarvestStat/HarvestStat-Africa)
 | `area` | décimal | Surface cultivée, en hectares (ha) | `1364.0` |
 | `production` | décimal | Quantité produite, en tonnes métriques (mt) | `19588.0` |
 | `yield` | décimal | Rendement, en tonnes métriques par hectare (mt/ha) | `14.36` |
-
+| `region` | Région africaine (Ouest, Est, centrale, australe), dérivée du pays. Ajoutée à l'analyse. |
+| `qc_flag` (usage) | 0 = utilisé dans les analyses ; 1 et 2 exclus des analyses de rendement. |
 > ⚠️ Note officielle du fournisseur : les variables de calendrier cultural (`planting_year`, `planting_month`, `harvest_year`, `harvest_month`) servent à distinguer les systèmes multi-saisons et les saisons à cheval sur deux années civiles — elles ne représentent **pas** la phénologie réelle de la culture (dates exactes de semis/récolte sur le terrain).
 
 ## Colonnes dérivées (ajoutées par `clean_data.py`)
