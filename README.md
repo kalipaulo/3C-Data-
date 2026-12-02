@@ -13,9 +13,8 @@ Plateforme d'analyse par data science pour produire des insights actionnables.
 
 1. Construire un **pipeline de données reproductible** (téléchargement, diagnostic qualité, nettoyage).
 2. Réaliser une **analyse exploratoire (EDA)** : moyennes, médianes, variances, tendances, comparaisons entre régions, pays et cultures.
-3. Déterminer, à partir de l'EDA, si un **modèle de machine learning** est pertinent (cible probable : le rendement `yield`).
+3. Évaluer un **modèle de prévision à un an** du rendement (LightGBM) face à des baselines simples, avec une validation temporelle, et décider s'il est utile.
 4. Présenter les résultats dans un **dashboard Streamlit** interactif.
-
 ---
 
 ## 📊 Données
@@ -41,7 +40,7 @@ Plateforme d'analyse par data science pour produire des insights actionnables.
 | `production` | Production (tonnes) |
 | `yield` | Rendement (tonnes/hectare) |
 
-**Colonnes dérivées** : `rendement_calc` (production / surface) et `cycle_jours` (durée du cycle) au nettoyage ; `region` (région africaine) pendant l'EDA.
+**Colonnes dérivées** : `rendement_calc` (production / surface) et `cycle_jours` (durée du cycle) au nettoyage ; `region` (région africaine) et `famille` (famille de cultures) pendant l'EDA.
 
 **Clé unique** : `fnid` + `product` + `season_name` + `planting_year` + `crop_production_system`.
 
@@ -57,16 +56,17 @@ Plateforme d'analyse par data science pour produire des insights actionnables.
 3C-Data-/
 ├── data/
 │   ├── raw/               # CSV brut (non versionné)
-│   └── processed/         # crops_clean.csv (non versionné)
+│   └── processed/         # crops_clean.csv, crops_analysis.csv, predictions_test.csv (non versionnés)
+├── models/                # lgbm_rendement.joblib (modèle de prévision)
 ├── src/data/
 │   ├── download_data.py   # téléchargement (GitHub, secours Dryad)
 │   ├── load_data.py       # chargement + diagnostic qualité
 │   ├── clean_data.py      # nettoyage + colonnes dérivées
 │   ├── notify_discord.py  # notifications Discord
 │   └── main.py            # pipeline complet
-├── notebooks/             # 01_cleaning.ipynb, 02_eda.ipynb
+├── notebooks/             # 01_cleaning, 02_eda_v2, 03_modelisation
 ├── tests/                 # tests unitaires (pytest)
-├── reports/               # rapports qualité horodatés
+├── reports/               # rapports qualité, attrition, métriques du modèle
 ├── dashboards/            # application Streamlit
 ├── docs/                  # dictionnaire de données
 ├── recap_pipeline.md      # récapitulatif du pipeline
@@ -121,7 +121,7 @@ Le pipeline envoie sur un canal Discord, via un **webhook**, des alertes de dém
 | Machine learning (si retenu) | scikit-learn, LightGBM |
 | Tests | pytest |
 | Versionnement | Git, GitHub |
-
+| Machine learning | scikit-learn, LightGBM, joblib |
 ---
 
 ## 🚀 Installation et lancement
@@ -153,10 +153,28 @@ Tests : `pytest tests/`
 ## 🗺️ Roadmap
 
 - [x] **Phase 1 : Pipeline de données** : téléchargement, diagnostic qualité, nettoyage, tests unitaires, notifications Discord
-- [ ] **Phase 2 : EDA** *(en cours)* : qualité ✅, distributions, tendances temporelles, comparaisons par région et par pays, corrélations, faisabilité d'un modèle
-- [ ] **Phase 3 : Modélisation** (si l'EDA la justifie) : baseline (médiane par culture et pays), puis RandomForest / LightGBM, validation **temporelle** (entraînement sur le passé, test sur les années récentes)
-- [ ] **Phase 4 : Dashboard Streamlit** : filtres région / pays / culture / période, indicateurs clés, tendances, comparaisons, qualité des données, prédiction (optionnelle)
-- [ ] **Phase 5 : Publication** : licence ✅, documentation, dépôt public
+- [x] **Phase 2 : EDA** : qualité, valeurs aberrantes, distributions, tendances, comparaisons par région et par pays, couverture, faisabilité d'un modèle
+- [x] **Phase 3 : Modélisation** : baselines, Ridge et LightGBM, validation temporelle ; LightGBM retenu (gain de 8,8 % sur « année précédente »)
+- [ ] **Phase 4 : Dashboard Streamlit** *(en cours)* : filtres région / pays / culture / période, indicateurs clés, tendances, couverture, qualité des données, prévision
+
+## 🤖 Modélisation
+
+**Tâche** : prévoir le rendement d'une série (zone × culture × saison × système) pour l'année suivante, à partir des observations précédentes. Périmètre : céréales et légumineuses & oléagineux, 1980–2022 (127 906 lignes, 11 148 séries).
+
+**Validation** : découpage temporel (apprentissage avant 2015, validation 2015–2017, test 2018–2022 évalué une seule fois) et contrôle automatique anti-fuite d'information.
+
+| Modèle | Écart log10 moyen | Erreur typique |
+|---|---|---|
+| Médiane par culture | 0,259 | × 1,82 |
+| Médiane pays × culture | 0,191 | × 1,55 |
+| Médiane zone × culture | 0,177 | × 1,50 |
+| Année précédente | 0,129 | × 1,34 |
+| Moyenne des 3 dernières observations | 0,127 | × 1,34 |
+| **LightGBM** | **0,117** | **× 1,31** |
+
+LightGBM réduit l'erreur de 8,8 % par rapport à « année précédente » (intervalle à 95 % : +7,3 % à +10,1 %) et de 7,6 % par rapport à la moyenne des 3 dernières observations (+6,5 % à +8,6 %). Il fait mieux sur 8 des 10 cultures principales et sur la plupart des pays testés, mais moins bien au Nigeria, en Éthiopie et au Mozambique. Le gain est réel mais modeste : sans données météo, l'essentiel des variations d'une année à l'autre reste inexpliqué.
+
+Notebook : `notebooks/03_modelisation.ipynb`.
 
 ### Pistes envisagées
 
@@ -182,6 +200,8 @@ Tests : `pytest tests/`
 
 **Régions**
 - La colonne `region` (Afrique de l'Ouest, de l'Est, centrale, australe) est dérivée du pays. La région Est regroupe des contextes très différents (Éthiopie, Somalie, Zambie, Malawi) ; le Soudan y est rangé par choix.
+**Familles de cultures**
+- Les cultures sont regroupées à la main en quatre familles : céréales, légumineuses & oléagineux, racines & tubercules, autres. Les rendements ne se comparent qu'à l'intérieur d'une famille (céréales et légumineuses autour de 1 t/ha, racines et tubercules autour de 10 t/ha). La famille « Autres » reste mélangée (coton, café, légumes, fruits, canne à sucre).
 ---
 
 ## ⚠️ Limites connues
@@ -191,7 +211,7 @@ Tests : `pytest tests/`
 - Couverture temporelle et géographique inégale : certaines régions et périodes sont peu représentées.
 - Les rendements de cultures différentes ne sont pas comparables entre eux.
 - Séries parfois courtes par zone, ce qui limite la prévision temporelle.
-
+- Le modèle de prévision n'utilise aucune donnée météo, d'intrants ou de prix, et son test (2018–2022) ne couvre qu'une quinzaine de pays, dominés par le Bénin, le Burkina Faso, le Kenya, la Somalie et l'Éthiopie.
 ---
 
 ## 📄 Licences et citation
