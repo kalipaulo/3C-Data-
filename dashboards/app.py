@@ -10,12 +10,16 @@ Prérequis (dans l'ordre) :
     1. python src/data/main.py              -> data/processed/crops_clean.csv
     2. notebooks/02_eda_v2.ipynb exécuté    -> data/processed/crops_analysis.csv, reports/eda_attrition.csv
     3. notebooks/03_modelisation.ipynb      -> data/processed/predictions_test.csv, reports/model_metrics.csv
+    4. python src/data/prepare_geo.py       -> data/processed/boundaries.geojson, countries.geojson (carte par zones)
 
 Seul crops_analysis.csv est indispensable ; les autres fichiers activent des onglets ou des blocs en plus.
+Sans les frontières (étape 4), la carte par pays reste disponible, sans zoom ni détail par zone.
 """
 
 from __future__ import annotations
 
+import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -30,9 +34,11 @@ CLEAN = RACINE / "data" / "processed" / "crops_clean.csv"
 PREDICTIONS = RACINE / "data" / "processed" / "predictions_test.csv"
 ATTRITION = RACINE / "reports" / "eda_attrition.csv"
 METRIQUES = RACINE / "reports" / "model_metrics.csv"
+ZONES_GEO = RACINE / "data" / "processed" / "boundaries.geojson"
+PAYS_GEO = RACINE / "data" / "processed" / "countries.geojson"
 
-COLONNES_REQUISES = ["country", "region", "admin_1", "product", "famille", "planting_year", "yield",
-                     "area", "production", "season_name", "crop_production_system"]
+COLONNES_REQUISES = ["fnid", "country", "country_code", "region", "admin_1", "admin_2", "product", "famille",
+                     "planting_year", "yield", "area", "production", "season_name", "crop_production_system"]
 FAMILLES = ["Céréales", "Légumineuses & oléagineux", "Racines & tubercules", "Autres"]
 TOUTES = "Toutes les cultures de la famille"
 COULEURS_REGION = {
@@ -42,6 +48,26 @@ COULEURS_REGION = {
     "Afrique australe": "#8a4f7d",
 }
 COULEUR_PRINCIPALE = "#1f6f5c"
+
+# Indicateurs de la carte
+RENDEMENT = "Rendement médian (t/ha)"
+PRODUCTION = "Production moyenne par an (t)"
+SURFACE = "Surface moyenne par an (ha)"
+TENDANCE = "Évolution du rendement (% par an)"
+INDICATEURS = {
+    RENDEMENT: {"echelle": "YlGn", "unite": "t/ha", "decimales": 2},
+    PRODUCTION: {"echelle": "YlOrBr", "unite": "t", "decimales": 0},
+    SURFACE: {"echelle": "Purples", "unite": "ha", "decimales": 0},
+    TENDANCE: {"echelle": "RdYlGn", "unite": "% par an", "decimales": 2},
+}
+NOM_TOUTE_LA_ZONE = "Toute la zone d'étude"
+
+# Utilisé seulement si les frontières ne sont pas préparées (carte par pays sans zoom)
+ISO3 = {"AO": "AGO", "BF": "BFA", "BI": "BDI", "BJ": "BEN", "CD": "COD", "CF": "CAF", "CM": "CMR", "ET": "ETH",
+        "GH": "GHA", "GN": "GIN", "KE": "KEN", "LR": "LBR", "LS": "LSO", "MG": "MDG", "ML": "MLI", "MR": "MRT",
+        "MW": "MWI", "MZ": "MOZ", "NE": "NER", "NG": "NGA", "RW": "RWA", "SD": "SDN", "SL": "SLE", "SN": "SEN",
+        "SO": "SOM", "SS": "SSD", "TD": "TCD", "TG": "TGO", "TZ": "TZA", "UG": "UGA", "ZA": "ZAF", "ZM": "ZMB",
+        "ZW": "ZWE"}
 
 st.set_page_config(page_title="AGRiPULSE", page_icon="🌾", layout="wide")
 
@@ -123,6 +149,135 @@ def qualite_par_pays() -> pd.DataFrame | None:
 
 
 # ------------------------------------------------------------------
+# Carte : frontières, agrégation, figure
+# ------------------------------------------------------------------
+@st.cache_resource(show_spinner="Chargement des frontières…")
+def charger_geo() -> tuple[dict | None, dict | None]:
+    """Frontières des zones (clé fnid) et des pays (clé country_code), ou None si non préparées."""
+    zones = json.loads(ZONES_GEO.read_text(encoding="utf-8")) if ZONES_GEO.exists() else None
+    pays = json.loads(PAYS_GEO.read_text(encoding="utf-8")) if PAYS_GEO.exists() else None
+    return zones, pays
+
+
+def _plus_grand_morceau(geometrie: dict) -> list[list[float]]:
+    """Contour extérieur du plus grand morceau d'une géométrie (ignore les îles lointaines pour le cadrage)."""
+    if geometrie["type"] == "Polygon":
+        return geometrie["coordinates"][0]
+    contours = [polygone[0] for polygone in geometrie["coordinates"]]
+
+    def etendue(contour: list[list[float]]) -> float:
+        xs, ys = [p[0] for p in contour], [p[1] for p in contour]
+        return (max(xs) - min(xs)) * (max(ys) - min(ys))
+
+    return max(contours, key=etendue)
+
+
+def emprise(geojson: dict, codes_pays: tuple[str, ...]) -> tuple[float, float, float, float] | None:
+    """Rectangle (ouest, sud, est, nord) du plus grand morceau des entités dont le code pays est dans `codes_pays`."""
+    xs, ys = [], []
+    for entite in geojson["features"]:
+        if entite["properties"].get("country_code") in codes_pays:
+            for x, y in _plus_grand_morceau(entite["geometry"]):
+                xs.append(x)
+                ys.append(y)
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+
+def centre_et_zoom(bornes: tuple[float, float, float, float], largeur: int = 900, hauteur: int = 600):
+    """Centre et niveau de zoom (cartes MapLibre, tuiles de 512 px) pour cadrer un rectangle."""
+    ouest, sud, est, nord = bornes
+    centre = {"lon": (ouest + est) / 2, "lat": (sud + nord) / 2}
+    ecart_x, ecart_y = max(est - ouest, 0.2), max(nord - sud, 0.2)
+    zoom_x = math.log2(360 * largeur / 512 / ecart_x)
+    zoom_y = math.log2(360 * hauteur / 512 * math.cos(math.radians(centre["lat"])) / ecart_y)
+    return centre, max(1.0, min(zoom_x, zoom_y) - 0.3)
+
+
+def nom_zone(admin_1: str, admin_2) -> str:
+    if pd.isna(admin_2) or admin_2 in ("", "Non spécifié"):
+        return str(admin_1)
+    return f"{admin_1}, {admin_2}"
+
+
+def agreger_carte(donnees: pd.DataFrame, cle: str, indicateur: str, annee: int | None) -> pd.DataFrame:
+    """Une ligne par pays (cle = country_code) ou par zone (cle = fnid), avec la valeur de l'indicateur."""
+    if annee is not None:
+        donnees = donnees[donnees["planting_year"] == annee]
+    if donnees.empty:
+        return pd.DataFrame(columns=["cle", "valeur", "lignes", "annees"])
+
+    base = donnees.groupby(cle).agg(lignes=("yield", "size"), annees=("planting_year", "nunique"))
+    if indicateur == RENDEMENT:
+        base["valeur"] = donnees.groupby(cle)["yield"].median()
+    elif indicateur in (PRODUCTION, SURFACE):
+        colonne = "production" if indicateur == PRODUCTION else "area"
+        par_an = donnees.groupby([cle, "planting_year"])[colonne].sum(min_count=1)
+        base["valeur"] = par_an.groupby(level=0).mean()
+    else:  # TENDANCE : pente de la médiane annuelle, en % de la médiane, pour au moins 8 années
+        par_an = donnees.groupby([cle, "planting_year"])["yield"].median().reset_index()
+        pentes = {}
+        for identifiant, groupe in par_an.groupby(cle):
+            if len(groupe) >= 8 and groupe["yield"].median() > 0:
+                pente = np.polyfit(groupe["planting_year"], groupe["yield"], 1)[0]
+                pentes[identifiant] = pente / groupe["yield"].median() * 100
+        base["valeur"] = pd.Series(pentes)
+    return base.dropna(subset=["valeur"]).reset_index().rename(columns={cle: "cle"})
+
+
+def barre_de_couleur(indicateur: str, plage: tuple[float, float] | None) -> dict:
+    barre = {"title": INDICATEURS[indicateur]["unite"]}
+    if indicateur in (PRODUCTION, SURFACE) and plage:
+        puissances = list(range(math.ceil(plage[0]), math.floor(plage[1]) + 1))
+        if puissances:
+            barre.update(tickvals=puissances, ticktext=[fr(10 ** k) for k in puissances])
+    return barre
+
+
+def figure_carte(donnees: pd.DataFrame, indicateur: str, geojson: dict | None, cle_geo: str,
+                 bornes: tuple[float, float, float, float] | None, fond_en_ligne: bool = True) -> go.Figure:
+    """Carte choroplèthe. Avec frontières : fond de carte zoomable ; sans : carte des pays seulement."""
+    reglages = INDICATEURS[indicateur]
+    echelle_log = indicateur in (PRODUCTION, SURFACE)  # valeurs très asymétriques : couleurs en log10
+    donnees = donnees.assign(couleur=np.log10(donnees["valeur"].clip(lower=1)) if echelle_log else donnees["valeur"])
+    bas, haut = donnees["couleur"].quantile(0.05), donnees["couleur"].quantile(0.95)
+    if indicateur == TENDANCE:
+        ecart = max(abs(bas), abs(haut)) or 1.0
+        plage = (-ecart, ecart)
+    else:
+        plage = (bas, haut) if haut > bas else None
+    format_valeur = f":,.{reglages['decimales']}f"
+    survol = {"cle": False, "couleur": False, "valeur": format_valeur, "lignes": True, "annees": True}
+    etiquettes = {"valeur": reglages["unite"], "lignes": "Lignes", "annees": "Années"}
+
+    if geojson is None:
+        donnees = donnees.assign(iso3=donnees["cle"].map(ISO3)).dropna(subset=["iso3"])
+        fig = px.choropleth(donnees, locations="iso3", color="couleur", hover_name="nom", hover_data=survol,
+                            scope="africa", color_continuous_scale=reglages["echelle"], range_color=plage,
+                            labels=etiquettes)
+        fig.update_geos(fitbounds="locations", showcountries=True, countrycolor="#c9d1cd")
+        fig.update_layout(margin=dict(l=0, r=0, t=0, b=0), height=600,
+                          coloraxis_colorbar=barre_de_couleur(indicateur, plage))
+        return fig
+
+    presentes = set(donnees["cle"])
+    geo = {"type": "FeatureCollection",
+           "features": [e for e in geojson["features"] if e["properties"][cle_geo] in presentes]}
+    fond = "carto-positron" if fond_en_ligne else "white-bg"
+    construire, style = getattr(px, "choropleth_map", None), {"map_style": fond}
+    if construire is None:  # anciennes versions de Plotly
+        construire, style = px.choropleth_mapbox, {"mapbox_style": fond}
+    centre, zoom = centre_et_zoom(bornes) if bornes else ({"lon": 15, "lat": 2}, 2.6)
+    fig = construire(donnees, geojson=geo, locations="cle", featureidkey=f"properties.{cle_geo}",
+                     color="couleur", hover_name="nom", hover_data=survol, labels=etiquettes,
+                     color_continuous_scale=reglages["echelle"], range_color=plage, opacity=0.85,
+                     center=centre, zoom=zoom, **style)
+    fig.update_traces(marker_line_width=0.4, marker_line_color="#ffffff")
+    fig.update_layout(margin=dict(l=0, r=0, t=0, b=0), height=620,
+                      coloraxis_colorbar=barre_de_couleur(indicateur, plage))
+    return fig
+
+
+# ------------------------------------------------------------------
 # Données et filtres
 # ------------------------------------------------------------------
 if not ANALYSE.exists():
@@ -194,8 +349,129 @@ if d.empty:
     st.warning("Aucune ligne ne correspond à ces filtres. Élargis la période, la région ou la culture.")
     st.stop()
 
-onglet_vue, onglet_tendances, onglet_qualite, onglet_modele = st.tabs(
-    ["Vue d'ensemble", "Tendances", "Qualité et couverture", "Modèle de prévision"])
+onglet_carte, onglet_vue, onglet_tendances, onglet_qualite, onglet_modele = st.tabs(
+    ["Carte", "Vue d'ensemble", "Tendances", "Qualité et couverture", "Modèle de prévision"])
+
+# ------------------------------------------------------------------
+# Onglet : carte
+# ------------------------------------------------------------------
+with onglet_carte:
+    zones_geo, pays_geo = charger_geo()
+    pays_presents = sorted(d["country"].unique())
+
+    colonne_niveau, colonne_indicateur, colonne_zoom = st.columns([1.1, 1.3, 1.1])
+    niveau = colonne_niveau.radio("Niveau", ["Pays", "Zones administratives"], horizontal=True)
+    indicateur = colonne_indicateur.selectbox("Indicateur", list(INDICATEURS))
+    zoom_pays = colonne_zoom.selectbox("Zoom sur", [NOM_TOUTE_LA_ZONE] + pays_presents)
+
+    colonne_annee, colonne_fond = st.columns([2, 1])
+    annee = None
+    with colonne_annee:
+        if indicateur == TENDANCE:
+            st.caption("L'évolution est calculée sur toute la période choisie, pour les entités qui ont au moins "
+                       "8 années.")
+        elif periode[0] < periode[1] and st.checkbox("Afficher une seule année", value=False):
+            annee = st.slider("Année de semis", periode[0], periode[1], periode[1], key="annee_carte")
+    fond_en_ligne = colonne_fond.toggle("Fond de carte en ligne", value=True,
+                                        help="Désactive-le si la carte reste blanche (pas d'accès à internet).")
+
+    niveau_zones = niveau == "Zones administratives"
+    if niveau_zones and zones_geo is None:
+        st.info("Les frontières des zones ne sont pas préparées : lance `python src/data/prepare_geo.py`. "
+                "La carte par pays est affichée à la place.")
+        niveau_zones = False
+    cle = "fnid" if niveau_zones else "country_code"
+    geojson = zones_geo if niveau_zones else pays_geo
+
+    donnees_carte = agreger_carte(d, cle, indicateur, annee)
+    if donnees_carte.empty:
+        st.info("Aucune donnée pour cet indicateur avec ces filtres.")
+    else:
+        if niveau_zones:
+            repere = d.drop_duplicates("fnid").set_index("fnid")
+            donnees_carte["pays"] = donnees_carte["cle"].map(repere["country"])
+            donnees_carte["nom"] = [
+                f"{nom_zone(repere.at[c, 'admin_1'], repere.at[c, 'admin_2'])} ({repere.at[c, 'country']})"
+                for c in donnees_carte["cle"]]
+        else:
+            repere = d.drop_duplicates("country_code").set_index("country_code")
+            donnees_carte["pays"] = donnees_carte["cle"].map(repere["country"])
+            donnees_carte["nom"] = donnees_carte["pays"]
+
+        codes_zoom = tuple(d.loc[d["country"] == zoom_pays, "country_code"].unique()) \
+            if zoom_pays != NOM_TOUTE_LA_ZONE else tuple(d["country_code"].unique())
+        source_bornes = pays_geo or zones_geo
+        bornes = emprise(source_bornes, codes_zoom) if source_bornes else None
+
+        afficher_graphique(figure_carte(donnees_carte, indicateur, geojson, cle, bornes, fond_en_ligne))
+        if geojson is None:
+            st.caption("Frontières non préparées : carte par pays sans zoom. Lance `python src/data/prepare_geo.py` "
+                       "pour zoomer et afficher les zones.")
+        st.caption("Les couleurs couvrent de 5 % à 95 % des valeurs, pour que quelques valeurs extrêmes n'écrasent "
+                   "pas la carte" + (" ; pour la production et la surface, l'échelle est logarithmique (chaque palier "
+                                     "multiplie par 10)" if indicateur in (PRODUCTION, SURFACE) else "")
+                   + ". Les zones sans données restent transparentes.")
+        if indicateur in (PRODUCTION, SURFACE):
+            part_multiple = d.groupby(["fnid", "product", "season_name", "planting_year"]).size().gt(1).mean()
+            st.caption(f"Somme des lignes déclarées, moyennée sur les années. {fr(part_multiple * 100, 1)} % des "
+                       "combinaisons zone, culture, saison et année ont plusieurs lignes (systèmes de production) : "
+                       "si une même récolte est déclarée au total et par système, la somme la compte deux fois. "
+                       "Le nombre de zones qui déclarent varie aussi d'une année à l'autre.")
+        if indicateur == TENDANCE:
+            st.caption("Pente de la médiane annuelle, en % de la médiane. Descriptif : aucun test statistique.")
+
+        st.subheader("Classement")
+        classement_carte = donnees_carte if zoom_pays == NOM_TOUTE_LA_ZONE else \
+            donnees_carte[donnees_carte["pays"] == zoom_pays]
+        classement_carte = classement_carte.sort_values("valeur", ascending=False)
+        decimales = INDICATEURS[indicateur]["decimales"]
+        tableau_carte = classement_carte[["nom", "valeur", "lignes", "annees"]].rename(
+            columns={"nom": "Entité", "valeur": f"{indicateur}", "lignes": "Lignes", "annees": "Années"})
+        colonne_haut, colonne_bas = st.columns(2)
+        with colonne_haut:
+            st.markdown("**Les plus élevés**")
+            afficher_tableau(tableau_carte.head(10).round(decimales), hide_index=True)
+        with colonne_bas:
+            st.markdown("**Les plus faibles**")
+            afficher_tableau(tableau_carte.tail(10).iloc[::-1].round(decimales), hide_index=True)
+        st.download_button("Télécharger le classement (CSV)", tableau_carte.to_csv(index=False).encode("utf-8"),
+                           file_name="classement_carte.csv", mime="text/csv")
+
+    st.subheader("Évolution dans le temps")
+    pays_defaut = pays_presents.index(zoom_pays) if zoom_pays in pays_presents else 0
+    pays_evolution = st.selectbox("Pays (évolution)", pays_presents, index=pays_defaut)
+    zones_du_pays = (d[d["country"] == pays_evolution].drop_duplicates("fnid")
+                     .sort_values(["admin_1", "admin_2"]))
+    options_zones = {"Tout le pays": None}
+    for ligne in zones_du_pays.itertuples():
+        options_zones[f"{nom_zone(ligne.admin_1, ligne.admin_2)} [{ligne.fnid}]"] = ligne.fnid
+    zone_choisie = st.selectbox("Zone (évolution)", list(options_zones))
+
+    portee = d[d["country"] == pays_evolution]
+    if options_zones[zone_choisie] is not None:
+        portee = portee[portee["fnid"] == options_zones[zone_choisie]]
+    par_annee = portee.groupby("planting_year").agg(
+        rendement=("yield", "median"), production=("production", lambda s: s.sum(min_count=1)),
+        zones=("fnid", "nunique"), lignes=("yield", "size")).reset_index()
+
+    graphe_rendement, graphe_production = st.columns(2)
+    with graphe_rendement:
+        fig = px.line(par_annee, x="planting_year", y="rendement", markers=True,
+                      hover_data={"zones": True, "lignes": True},
+                      labels={"planting_year": "Année de semis", "rendement": "Rendement médian (t/ha)",
+                              "zones": "Zones", "lignes": "Lignes"},
+                      title="Rendement médian")
+        fig.update_traces(line_color=COULEUR_PRINCIPALE)
+        afficher_graphique(mise_en_forme(fig, 340))
+    with graphe_production:
+        fig = px.bar(par_annee, x="planting_year", y="production", hover_data={"zones": True, "lignes": True},
+                     labels={"planting_year": "Année de semis", "production": "Production (t)",
+                             "zones": "Zones", "lignes": "Lignes"},
+                     title="Production déclarée (somme des lignes)")
+        fig.update_traces(marker_color="#c9822b")
+        afficher_graphique(mise_en_forme(fig, 340))
+    st.caption("Le total de production d'un pays dépend du nombre de zones qui déclarent chaque année "
+               "(survole les barres) : une baisse peut venir d'un arrêt de déclaration, pas d'une baisse réelle.")
 
 # ------------------------------------------------------------------
 # Onglet 1 : vue d'ensemble

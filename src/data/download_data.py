@@ -2,7 +2,8 @@
   download_data.py
 -----------------
 Ce script télécharge le fichier de données brutes (CSV) du projet AGRiPULSE
-depuis Dryad, et l'enregistre dans data/raw/.
+depuis le dépôt officiel HarvestStat (GitHub, avec Dryad en secours),
+et l'enregistre dans data/raw/.
  
 Source : HarvestStat Africa - Statistiques harmonisées des cultures
          infranationales pour l'Afrique subsaharienne
@@ -40,7 +41,7 @@ except ImportError:
 
 
 #-------------------sources de données-------------------
-# 1) GitHub : source officielle du projet, dossier public/ = dernière version stable
+# 1) GitHub : dépôt officiel, branche principale (attention : le fichier peut être modifié sans changement de version)
 SOURCE_GITHUB = (
     "https://raw.githubusercontent.com/HarvestStat/HarvestStat-Africa/"
     "main/public/hvstat_africa_data_v1.2.csv"
@@ -56,6 +57,16 @@ RACINE = Path(__file__).resolve().parents[2]  # Répertoire racine du projet (3C
 RAW_DIR = RACINE / "data" / "raw"  
 RAW_FILE = RAW_DIR / "hvstat_africa_data_v1.2.csv" # Chemin complet du fichier CSV téléchargé
 
+LIGNES_ATTENDUES = 217_487  # HarvestStat Africa v1.2 (journal des modifications du dépôt officiel)
+
+
+def verifier_version(chemin: Path) -> None:
+    """Avertit si le fichier n'a pas le nombre de lignes de la v1.2 utilisée dans les analyses."""
+    with open(chemin, "rb") as f:
+        lignes = sum(1 for _ in f) - 1  # on retire la ligne d'en-tête
+    if lignes != LIGNES_ATTENDUES:
+        print(f"⚠️  {lignes:,} lignes au lieu de {LIGNES_ATTENDUES:,} attendues : le fichier a changé depuis la "
+              f"v1.2, les chiffres du README peuvent différer.")
 
 def _telecharger_depuis(url: str, dest: Path, timeout: int = 300) -> Path:
     """Télécharge un fichier par morceaux avec affichage de la progression."""
@@ -110,6 +121,7 @@ def download_data(
         taille_mo = dest.stat().st_size / 1e6
         print(f"✅ Fichier déjà présent : {dest} ({taille_mo:.1f} Mo). "
               f"Rien à faire (utilise --force pour retélécharger).")
+        verifier_version(dest)
         return dest
  
     url_principale = SOURCES[source]
@@ -124,6 +136,7 @@ def download_data(
  
     taille_mo = dest.stat().st_size / 1e6
     print(f"✅ Téléchargé : {dest.name} ({taille_mo:.1f} Mo)")
+    verifier_version(dest)
     return dest
  
 
