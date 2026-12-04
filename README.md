@@ -63,6 +63,7 @@ Plateforme d'analyse par data science pour produire des insights actionnables.
 │   ├── load_data.py       # chargement + diagnostic qualité
 │   ├── clean_data.py      # nettoyage + colonnes dérivées
 │   ├── notify_discord.py  # notifications Discord
+│   ├── prepare_geo.py     # frontières pour la carte (optionnel)
 │   └── main.py            # pipeline complet
 ├── notebooks/             # 01_cleaning, 02_eda_v2, 03_modelisation
 ├── tests/                 # tests unitaires (pytest)
@@ -122,6 +123,7 @@ Le pipeline envoie sur un canal Discord, via un **webhook**, des alertes de dém
 | Tests | pytest |
 | Versionnement | Git, GitHub |
 | Machine learning | scikit-learn, LightGBM, joblib |
+| Cartographie | Plotly (cartes), geopandas + pyogrio (préparation des frontières) |
 ---
 
 ## 🚀 Installation et lancement
@@ -132,12 +134,14 @@ cd 3C-Data-
 python -m venv .venv
 .venv\Scripts\activate        # Windows (Linux/Mac : source .venv/bin/activate)
 pip install -r requirements.txt
+pip install geopandas pyogrio        # uniquement pour préparer la carte
 
 python src/data/main.py              # télécharge, diagnostique, nettoie
-streamlit run dashboards/app.py      # dashboard (en cours de développement)
-```
-
-Tests : `pytest tests/`
+# Exécute les notebooks 02_eda_v2 puis 03_modelisation (Run All dans VS Code, ou :)
+jupyter nbconvert --to notebook --execute --inplace notebooks/02_eda_v2.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/03_modelisation.ipynb
+python src/data/prepare_geo.py       # frontières pour la carte par zones
+streamlit run dashboards/app.py      # lance le dashboard
 
 ---
 
@@ -155,7 +159,7 @@ Tests : `pytest tests/`
 - [x] **Phase 1 : Pipeline de données** : téléchargement, diagnostic qualité, nettoyage, tests unitaires, notifications Discord
 - [x] **Phase 2 : EDA** : qualité, valeurs aberrantes, distributions, tendances, comparaisons par région et par pays, couverture, faisabilité d'un modèle
 - [x] **Phase 3 : Modélisation** : baselines, Ridge et LightGBM, validation temporelle ; LightGBM retenu (gain de 8,8 % sur « année précédente »)
-- [ ] **Phase 4 : Dashboard Streamlit** *(en cours)* : filtres région / pays / culture / période, indicateurs clés, tendances, couverture, qualité des données, prévision
+- [x] **Phase 4 : Dashboard Streamlit** *(en cours)* : filtres région / pays / culture / période, indicateurs clés, tendances, couverture, qualité des données, prévision
 
 ## 🤖 Modélisation
 
@@ -178,11 +182,10 @@ Notebook : `notebooks/03_modelisation.ipynb`.
 
 ### Pistes envisagées
 
-- Comparaison des rendements entre régions et entre pays pour les cultures majeures (maïs, sorgho, mil, arachide, riz).
-- Prédiction du rendement par zone et par culture.
-- Détection des anomalies et des outliers (`qc_flag`).
-- Cartes des rendements à partir des frontières HarvestStat (fichier `.gpkg`, lié par `fnid`).
-- Intégration de données climatiques ou économiques (extension future).
+- Prévision pour l'année à venir (variables d'historique pour l'année suivante), avec intervalle d'incertitude.
+- Carte de l'erreur de prévision par zone, pour voir où le modèle aide et où il n'aide pas.
+- Détection des anomalies et des valeurs recopiées ou estimées.
+- Intégration de données climatiques ou économiques.
 
 ---
 
