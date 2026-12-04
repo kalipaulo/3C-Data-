@@ -6,7 +6,12 @@ Plateforme d'analyse par data science pour produire des insights actionnables.
 **AGRiPULSE** est le premier module : l'exploration et la visualisation des **rendements agricoles en Afrique subsaharienne**, à partir des statistiques harmonisées HarvestStat Africa. L'analyse est organisée par **grandes régions** (Afrique de l'Ouest, de l'Est, centrale, australe), selon la couverture réelle des données.
 
 > La Côte d'Ivoire est absente du jeu de données HarvestStat : le projet porte donc sur le continent, par régions et par pays disponibles.
+---
+## 🚀 Dashboard interactif
 
+Découvrez AGRiPULSE à travers notre tableau de bord interactif :
+
+[![Ouvrir le dashboard](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://agripulse13.streamlit.app/)
 ---
 
 ## 🎯 Objectifs
@@ -142,7 +147,7 @@ jupyter nbconvert --to notebook --execute --inplace notebooks/02_eda_v2.ipynb
 jupyter nbconvert --to notebook --execute --inplace notebooks/03_modelisation.ipynb
 python src/data/prepare_geo.py       # frontières pour la carte par zones
 streamlit run dashboards/app.py      # lance le dashboard
-
+```
 ---
 
 ## 🔍 Premiers constats de l'EDA
