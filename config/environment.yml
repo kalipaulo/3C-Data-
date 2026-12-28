@@ -1,0 +1,4 @@
+- name: Install dependencies
+  shell: bash -el {0}
+  run: |
+    conda env update --file config/environment.yml --name base
